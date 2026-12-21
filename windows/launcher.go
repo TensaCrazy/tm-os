@@ -6,6 +6,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,11 +63,11 @@ func main() {
 	_ = status.Run()
 
 	fmt.Println()
-	fmt.Println("Abrindo a página de configuração no navegador...")
+	fmt.Println("Abrindo a janela do ArcaHit...")
 	fmt.Println("Para parar o programa, feche esta janela ou aperte Ctrl+C.")
 	fmt.Println()
 
-	web := exec.Command(python, script, "web", "--porta", "8765", "--abrir")
+	web := exec.Command(python, script, "web", "--porta", "8765")
 	web.Dir = base
 	web.Stdout = os.Stdout
 	web.Stderr = os.Stderr
@@ -76,8 +77,38 @@ func main() {
 		pausar()
 		return
 	}
-	time.Sleep(300 * time.Millisecond)
+	abrirJanela()
 	_ = web.Wait()
+}
+
+// abrirJanela abre a página do ArcaHit numa janela própria (modo aplicativo
+// do Edge/Chrome, sem barra de endereço). Se não achar nenhum dos dois,
+// abre no navegador padrão.
+func abrirJanela() {
+	url := "http://127.0.0.1:8765"
+	for i := 0; i < 40; i++ {
+		resp, err := http.Get(url)
+		if err == nil {
+			resp.Body.Close()
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	candidatos := []string{
+		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+		`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
+		`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+		`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+	}
+	for _, exe := range candidatos {
+		if _, err := os.Stat(exe); err == nil {
+			cmd := exec.Command(exe, "--app="+url, "--window-size=1150,820")
+			if err := cmd.Start(); err == nil {
+				return
+			}
+		}
+	}
+	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
 func pausar() {
