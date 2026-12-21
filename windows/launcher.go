@@ -104,7 +104,7 @@ func main() {
 	python = filepath.Join(base, "python", "python.exe")
 	script = filepath.Join(base, "arcahit.py")
 	if _, err := os.Stat(python); err != nil {
-		walk.MsgBox(nil, "TM ArcaHit", "Python embutido não encontrado.\nExtraia o ZIP completo antes de abrir o ArcaHit.exe.", walk.MsgBoxIconError)
+		walk.MsgBox(nil, "ArcaHit", "Python embutido não encontrado.\nExtraia o ZIP completo antes de abrir o ArcaHit.exe.", walk.MsgBoxIconError)
 		return
 	}
 	if len(os.Args) > 1 {
@@ -241,9 +241,11 @@ func abrirJanela() {
 		go carregarCatalogo()
 	}
 
+	icone, _ := walk.NewIconFromResourceId(1)
 	errJanela := MainWindow{
 		AssignTo: &mw,
-		Title:    "TM ArcaHit — FBNeo + MAME",
+		Title:    "ArcaHit",
+		Icon:     icone,
 		MinSize:  Size{Width: 980, Height: 620},
 		Size:     Size{Width: 1080, Height: 680},
 		Layout:   VBox{},
@@ -344,7 +346,7 @@ func abrirJanela() {
 			msg = "Erro ao criar a janela: " + errJanela.Error() + "\n"
 		}
 		_ = os.WriteFile(filepath.Join(base, "arcahit-gui.log"), []byte(msg), 0o644)
-		walk.MsgBox(nil, "TM ArcaHit", "Não consegui abrir a janela do ArcaHit.\nDetalhes em arcahit-gui.log, na pasta do programa.", walk.MsgBoxIconError)
+		walk.MsgBox(nil, "ArcaHit", "Não consegui abrir a janela do ArcaHit.\nDetalhes em arcahit-gui.log, na pasta do programa.", walk.MsgBoxIconError)
 	}
 }
 
