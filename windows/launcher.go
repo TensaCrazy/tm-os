@@ -95,6 +95,9 @@ func (m *modeloJogos) Value(row, col int) interface{} {
 }
 
 func main() {
+	if exe0, err0 := os.Executable(); err0 == nil {
+		os.WriteFile(filepath.Join(filepath.Dir(exe0), "arcahit-gui.log"), []byte("ArcaHit iniciado\n"), 0644)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Println("Erro ao localizar o programa:", err)
@@ -241,11 +244,14 @@ func abrirJanela() {
 		go carregarCatalogo()
 	}
 
+	os.WriteFile(filepath.Join(base, "arcahit-gui.log"), []byte("ArcaHit iniciado; preparando janela\n"), 0644)
 	icone, _ := walk.NewIconFromResourceId(1)
+	if icone == nil {
+		icone, _ = walk.NewIconFromResourceId(101)
+	}
 	errJanela := MainWindow{
 		AssignTo: &mw,
 		Title:    "ArcaHit",
-		Icon:     icone,
 		MinSize:  Size{Width: 980, Height: 620},
 		Size:     Size{Width: 1080, Height: 680},
 		Layout:   VBox{},
@@ -338,6 +344,10 @@ func abrirJanela() {
 		},
 	}.Create()
 	if mw != nil {
+		os.WriteFile(filepath.Join(base, "arcahit-gui.log"), []byte("ArcaHit iniciado; janela criada\n"), 0644)
+		if icone != nil {
+			mw.SetIcon(icone)
+		}
 		go prepararSePreciso()
 		mw.Run()
 	} else {
