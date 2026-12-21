@@ -241,7 +241,7 @@ func abrirJanela() {
 		go carregarCatalogo()
 	}
 
-	_ = MainWindow{
+	errJanela := MainWindow{
 		AssignTo: &mw,
 		Title:    "TM ArcaHit — FBNeo + MAME",
 		MinSize:  Size{Width: 980, Height: 620},
@@ -338,6 +338,13 @@ func abrirJanela() {
 	if mw != nil {
 		go prepararSePreciso()
 		mw.Run()
+	} else {
+		msg := "MainWindow.Create retornou sem janela (mw nil)\n"
+		if errJanela != nil {
+			msg = "Erro ao criar a janela: " + errJanela.Error() + "\n"
+		}
+		_ = os.WriteFile(filepath.Join(base, "arcahit-gui.log"), []byte(msg), 0o644)
+		walk.MsgBox(nil, "TM ArcaHit", "Não consegui abrir a janela do ArcaHit.\nDetalhes em arcahit-gui.log, na pasta do programa.", walk.MsgBoxIconError)
 	}
 }
 
