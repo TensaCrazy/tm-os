@@ -13,9 +13,9 @@ Tempo estimado: 10 minutos (mais o download dos emuladores, ~300 MB, na primeira
 - [ ] **1. Abrir:** duplo clique em `ArcaHit.exe`. Esperado: janela preta escaneia as ROMs e o navegador abre em `http://127.0.0.1:8765` com a tabela de jogos.
   - Se o Windows mostrar o SmartScreen ("O Windows protegeu o computador"): *Mais informações → Executar assim mesmo*. O executável não é assinado, é normal ele perguntar. Se mesmo assim bloquear, use o `ArcaHit.bat`.
 - [ ] **2. Conferir as recomendações:** esperado — Metal Slug, KOF '98 e Sunset Riders em **FBNeo**; Mortal Kombat II em **MAME**; `neogeo.zip` marcado como ignorar (é BIOS).
-- [ ] **3. Jogar no FBNeo:** no terminal da pasta do ArcaHit: `ArcaHit.exe launch mslug.zip`. Esperado: RetroArch abre o Metal Slug em modo MVS (tela "Insert Coin"). Ficha = tecla Shift direito (Select) ou Select do controle; Start = Enter.
+- [ ] **3. Jogar no FBNeo:** na página, clique em **▶ Jogar** na linha do Metal Slug. Esperado: RetroArch abre o Metal Slug em modo MVS (tela "Insert Coin"). Ficha = tecla Shift direito (Select) ou Select do controle; Start = Enter.
 - [ ] **4. Trocar para AES:** na página, mude a BIOS do Metal Slug para `AES_JAP`, clique em Salvar e lance de novo. Esperado: modo console caseiro — sem "Insert Coin", com tela de opções. Volte para `MVS_EUR` depois.
-- [ ] **5. Jogar no MAME:** `ArcaHit.exe launch mk2.zip`. Esperado: MAME abre o Mortal Kombat II. Ficha = tecla 5 (jogador 1), 6 (jogador 2).
+- [ ] **5. Jogar no MAME:** clique em **▶ Jogar** na linha do Mortal Kombat II. Esperado: MAME abre o Mortal Kombat II. Ficha = tecla 5 (jogador 1), 6 (jogador 2).
 - [ ] **6. Trocar um emulador na mão:** na página, mude o Sunset Riders para MAME, salve e lance. Esperado: abre no MAME. (Depois volte para FBNeo se rodar melhor nele.)
 - [ ] **7. Testar os botões por jogo:** primeiro calibre o controle no RetroArch pela tabela da folha `CALIBRACAO-PAINEL-6-BOTOES.md` (*Settings → Input → Port 1 Controls*: Y=posição 1, X=2, L=3, B=4, A=5, R=6). Depois lance `kof98.zip` (A B C em cima, D na posição 4 embaixo), `sfa3.zip` (socos em cima, chutes embaixo) e `mk2.zip` (HP Block HK em cima, LP LK embaixo, posição 6 sem ação). Esperado: cada botão na posição da folha. Se todos os jogos estiverem trocados do mesmo jeito, é a calibração do RetroArch, não o perfil do jogo.
 

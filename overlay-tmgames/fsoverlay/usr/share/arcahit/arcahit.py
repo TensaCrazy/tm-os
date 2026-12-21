@@ -1830,7 +1830,11 @@ def gerar_html(catalogo, interativo=False, cfg=None):
             "<tr>"
             f"<td><b>{html.escape(j['titulo'])}</b><br><small>{html.escape(j['arquivo'])} · {html.escape(j['hardware'])}</small></td>"
             f"<td>{emu_cell}</td><td>{bios_cell}</td><td>{botoes_cell}</td>"
-            f"<td><small>{html.escape(j['motivo'])}</small></td></tr>")
+            f"<td><small>{html.escape(j['motivo'])}</small></td>"
+            + (f'<td><button type="submit" formaction="/jogar" formmethod="post" name="rom" value="{html.escape(j["arquivo"])}" '
+               'style="font-size:16px;padding:10px 22px;background:#1f9d55;color:#fff;border:0;border-radius:8px;font-weight:bold">▶ Jogar</button></td>'
+               if interativo and j["emulador"] != "ignorar" else "<td>-</td>")
+            + "</tr>")
     atribuidos = jogadores_atribuidos(cfg)
     linhas_jogadores = []
     for c in listar_controles():
@@ -1962,7 +1966,7 @@ small{{color:#9aa7bd}}
 {secao_sistema if interativo else ''}
 {'<form method="post" action="/upload" enctype="multipart/form-data"><p><input type="file" name="roms" multiple accept=".zip,.7z" style="font-size:15px"> <button type="submit" style="font-size:15px;padding:8px 18px">Enviar jogos</button> <small>Escolha os .zip/.7z (pode ser vários, incluindo o neogeo.zip) e envie: o ArcaHit guarda na máquina, escaneia e já aplica no cardápio.</small></p></form><form method="post" action="/scan"><p><button type="submit" style="font-size:15px;padding:8px 18px">Escanear pasta de ROMs</button> <small>Para ROMs copiadas pela rede (pasta share/roms) ou por pendrive: escaneia e atualiza a lista.</small></p></form><form method="post" action="/aplicar"><p><button type="submit" style="font-size:15px;padding:8px 18px">Aplicar no cardápio (TM OS)</button> <small>Instala a lista TM ARCADE, os emuladores por jogo e as BIOS, e reinicia o cardápio.</small></p></form>' if interativo else ''}
 {form_abre}
-<table><tr><th>Jogo</th><th>Emulador</th><th>BIOS Neo Geo</th><th>Botões (painel de 6)</th><th>Motivo da recomendação</th></tr>
+<table><tr><th>Jogo</th><th>Emulador</th><th>BIOS Neo Geo</th><th>Botões (painel de 6)</th><th>Motivo da recomendação</th><th>Jogar</th></tr>
 {''.join(linhas)}
 </table>
 {form_fecha}
@@ -2340,6 +2344,24 @@ class ArcaHitHandler(BaseHTTPRequestHandler):
         self.wfile.write(corpo)
 
     def do_POST(self):
+        if self.path == "/jogar":
+            tamanho = int(self.headers.get("Content-Length", 0))
+            corpo = self.rfile.read(tamanho).decode("utf-8", "replace")
+            rom = parse_qs(corpo).get("rom", [""])[0]
+            cfg = carregar_config()
+            jogo = achar_jogo(carregar_catalogo(), rom)
+            if jogo:
+                cmd = comando_launch(jogo, cfg)
+                if cmd:
+                    escrever_opt_neogeo(jogo, cfg, cfg["caminhos"].get("retroarch_config_dir") or None)
+                    escrever_botoes_launch(jogo, cfg)
+                    binario = shutil.which(cmd[0]) or (cmd[0] if Path(cmd[0]).exists() else None)
+                    if binario:
+                        subprocess.Popen(cmd)
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
         if self.path == "/preparar":
             import threading
             if not PREPARO["rodando"]:
