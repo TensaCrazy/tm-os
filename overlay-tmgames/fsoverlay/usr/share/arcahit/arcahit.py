@@ -437,9 +437,17 @@ def salvar_catalogo(cat):
 
 def carregar_gamelist():
     indice = {}
-    if not GAMELIST_PATH.exists():
-        return indice
-    for linha in GAMELIST_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+    arquivos = []
+    if GAMELIST_PATH.exists():
+        arquivos = [GAMELIST_PATH]
+    else:
+        # Repositório público: o catálogo vai dividido em partes
+        # (gamelist-fbneo-parte1.txt, parte2, ...) por limite de upload.
+        arquivos = sorted(GAMELIST_PATH.parent.glob("gamelist-fbneo-parte*.txt"))
+    linhas = []
+    for arquivo in arquivos:
+        linhas.extend(arquivo.read_text(encoding="utf-8", errors="ignore").splitlines())
+    for linha in linhas:
         if not linha.startswith("|"):
             continue
         partes = [p.strip() for p in linha.split("|")]
