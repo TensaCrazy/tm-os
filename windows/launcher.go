@@ -55,6 +55,12 @@ func main() {
 	scan.Stderr = os.Stderr
 	_ = scan.Run()
 
+	status := exec.Command(python, script, "status")
+	status.Dir = base
+	status.Stdout = os.Stdout
+	status.Stderr = os.Stderr
+	_ = status.Run()
+
 	fmt.Println()
 	fmt.Println("Abrindo a página de configuração no navegador...")
 	fmt.Println("Para parar o programa, feche esta janela ou aperte Ctrl+C.")

@@ -1,13 +1,12 @@
 # TM ArcaHit — roteiro do primeiro teste no Windows
 
-Tempo estimado: 10 minutos depois do RetroArch e do MAME instalados.
+Tempo estimado: 10 minutos (mais o download dos emuladores, ~300 MB, na primeira vez).
 
-## Preparação
+## Preparação — abrir a pasta e clicar em executar
 
 - [ ] Extrair `tm-arcahit-windows.zip` numa pasta (ex.: `C:\TM-ArcaHit`). Não rodar de dentro do ZIP.
-- [ ] Instalar o RetroArch 64-bit (https://www.retroarch.com) e baixar o core FBNeo dentro dele: *Online Updater → Core Downloader → Arcade (FinalBurn Neo)*.
-- [ ] Instalar o MAME (https://www.mamedev.org/release.html) ou baixar o core *Arcade (MAME)* no RetroArch.
-- [ ] Colocar na pasta `roms` do ArcaHit: `neogeo.zip` (BIOS) + 5 jogos de teste: `mslug.zip`, `kof98.zip`, `ssriders.zip`, `mk2.zip`, `sfa3.zip`.
+- [ ] Duplo clique em `ArcaHit.exe`. Na página que abrir, clique em **Instalar emuladores** — o ArcaHit baixa o RetroArch, o core FBNeo e o MAME das fontes oficiais e deixa tudo pronto na própria pasta. (Se você já tem RetroArch/MAME instalados, ele reconhece e não baixa de novo.)
+- [ ] Colocar na pasta `roms` do ArcaHit: `neogeo.zip` (BIOS) + 5 jogos de teste: `mslug.zip`, `kof98.zip`, `ssriders.zip`, `mk2.zip`, `sfa3.zip`. Também dá para enviar pela própria página, no botão **Enviar jogos**.
 
 ## Teste
 
@@ -24,8 +23,8 @@ Tempo estimado: 10 minutos depois do RetroArch e do MAME instalados.
 
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
-| "Binário não encontrado: retroarch.exe" | RetroArch fora dos locais comuns | Coloque a pasta do RetroArch como `retroarch` ao lado do `ArcaHit.exe`, ou ajuste o caminho no `config.json` |
-| RetroArch abre mas diz que falta o core | Core FBNeo não baixado | No RetroArch: *Online Updater → Core Downloader → Arcade (FinalBurn Neo)* |
+| "Binário não encontrado: retroarch.exe" | Emuladores ainda não instalados | Na página do ArcaHit, clique em **Instalar emuladores** (ou rode `ArcaHit.exe preparar` no terminal) |
+| RetroArch abre mas diz que falta o core | Core FBNeo não baixado | Rode `ArcaHit.exe preparar` de novo; se persistir, no RetroArch: *Online Updater → Core Downloader → Arcade (FinalBurn Neo)* |
 | Jogo não abre / volta para a lista | Romset não casa com a versão do emulador | Confira se o romset é o do FBNeo ou o do MAME da versão instalada; teste o mesmo jogo no outro emulador pela página |
 | Neo Geo não abre | Falta `neogeo.zip` ou BIOS incompatível | Coloque o `neogeo.zip` na pasta `roms`; para AES/UniBIOS, a BIOS precisa estar dentro dele |
 | Página não abre / porta ocupada | Outro programa na porta 8765 | Rode `ArcaHit.exe web --porta 8766` no terminal e abra `http://127.0.0.1:8766` |

@@ -399,6 +399,154 @@ def caminhos_resolvidos(cfg):
     return cam
 
 
+# --------------------------------------------------------------------------
+# Preparar emuladores (Windows): baixar RetroArch + core FBNeo + MAME
+# das fontes oficiais, para o usuário só abrir a pasta e clicar em executar.
+# --------------------------------------------------------------------------
+
+URL_7ZR = "https://www.7-zip.org/a/7zr.exe"
+URL_RETROARCH = "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch.7z"
+URL_FBNEO_CORE = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/fbneo_libretro.dll.zip"
+URL_MAME = "https://github.com/mamedev/mame/releases/download/mame0289/mame0289b_x64.exe"
+
+PREPARO = {"rodando": False, "log": [], "erro": None, "pronto": False}
+
+
+def _existe(caminho):
+    return bool(caminho) and Path(caminho).exists()
+
+
+def status_emuladores(cfg=None):
+    """O que já está instalado: retroarch, core FBNeo, MAME e ROMs."""
+    cfg = cfg or carregar_config()
+    cam = caminhos_resolvidos(cfg)
+    roms_dir = pasta_roms()
+    n_roms = 0
+    if roms_dir.exists():
+        n_roms = sum(1 for p in roms_dir.iterdir()
+                     if p.is_file() and p.suffix.lower() in (".zip", ".7z"))
+    return {
+        "retroarch": cam["retroarch"] if _existe(cam["retroarch"]) else None,
+        "fbneo": cam["fbneo_core"] if _existe(cam["fbneo_core"]) else None,
+        "mame": cam["mame"] if _existe(cam["mame"]) else None,
+        "roms": n_roms,
+        "pasta_roms": str(roms_dir),
+    }
+
+
+def _baixar(url, destino, log):
+    import urllib.request
+    destino = Path(destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    log(f"Baixando {url} ...")
+    req = urllib.request.Request(url, headers={"User-Agent": "TM-ArcaHit/0.1"})
+    baixado = 0
+    marco = 10 * 1024 * 1024
+    with urllib.request.urlopen(req) as resp, open(destino, "wb") as arq:
+        while True:
+            bloco = resp.read(1024 * 256)
+            if not bloco:
+                break
+            arq.write(bloco)
+            baixado += len(bloco)
+            if baixado >= marco:
+                log(f"  {baixado // (1024 * 1024)} MB baixados...")
+                marco += 50 * 1024 * 1024
+    log(f"  pronto: {destino.name} ({baixado // (1024 * 1024)} MB)")
+    return destino
+
+
+def _extrair_7z(sevenzr, arquivo, destino, log):
+    destino = Path(destino)
+    destino.mkdir(parents=True, exist_ok=True)
+    log(f"Extraindo {Path(arquivo).name} ...")
+    r = subprocess.run([str(sevenzr), "x", "-y", f"-o{destino}", str(arquivo)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"falha ao extrair {Path(arquivo).name}: {r.stdout[-400:]} {r.stderr[-400:]}")
+
+
+def _subir_conteudo(pasta, nome_exe, log):
+    """Se o .exe ficou numa subpasta, sobe o conteúdo para a pasta alvo."""
+    pasta = Path(pasta)
+    achados = list(pasta.rglob(nome_exe))
+    if not achados:
+        return None
+    exe = achados[0]
+    if exe.parent != pasta:
+        for item in exe.parent.iterdir():
+            shutil.move(str(item), str(pasta / item.name))
+        exe = pasta / nome_exe
+    return exe
+
+
+def preparar_emuladores(log=print):
+    """Instala RetroArch + FBNeo + MAME ao lado do ArcaHit (só Windows)."""
+    if os.name != "nt":
+        log("A instalação automática é para o Windows. No TM OS os emuladores já vêm na imagem.")
+        return False
+    cfg = carregar_config()
+    st = status_emuladores(cfg)
+    tmp = BASE / ".tmp-preparar"
+    tmp.mkdir(parents=True, exist_ok=True)
+    sevenzr = tmp / "7zr.exe"
+    if not sevenzr.exists():
+        _baixar(URL_7ZR, sevenzr, log)
+    if not st["retroarch"]:
+        arq = _baixar(URL_RETROARCH, tmp / "RetroArch.7z", log)
+        _extrair_7z(sevenzr, arq, BASE / "retroarch", log)
+        if not _subir_conteudo(BASE / "retroarch", "retroarch.exe", log):
+            raise RuntimeError("retroarch.exe não apareceu após a extração")
+        log("RetroArch instalado.")
+    st = status_emuladores(cfg)
+    if not st["fbneo"]:
+        import zipfile
+        arq = _baixar(URL_FBNEO_CORE, tmp / "fbneo_libretro.dll.zip", log)
+        ra_dir = Path(status_emuladores(cfg)["retroarch"]).parent
+        (ra_dir / "cores").mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(arq) as z:
+            z.extractall(ra_dir / "cores")
+        log("Core FBNeo instalado.")
+    st = status_emuladores(cfg)
+    if not st["mame"]:
+        arq = _baixar(URL_MAME, tmp / "mame0289b_x64.exe", log)
+        destino = BASE / "mame"
+        destino.mkdir(parents=True, exist_ok=True)
+        log("Extraindo o MAME ...")
+        r = subprocess.run([str(arq), f"-o{destino}", "-y"], capture_output=True, text=True)
+        if r.returncode != 0 or not list(destino.rglob("mame.exe")):
+            _extrair_7z(sevenzr, arq, destino, log)
+        if not _subir_conteudo(destino, "mame.exe", log):
+            raise RuntimeError("mame.exe não apareceu após a extração")
+        log("MAME instalado.")
+    roms = pasta_roms()
+    roms.mkdir(parents=True, exist_ok=True)
+    leia = roms / "LEIA-ME.txt"
+    if not leia.exists():
+        leia.write_text(
+            "Coloque aqui os arquivos .zip das ROMs de arcade (ex.: mslug.zip, kof98.zip,\n"
+            "mk2.zip, ssriders.zip) e o neogeo.zip (BIOS do Neo Geo). Depois volte ao\n"
+            "ArcaHit e clique em Escanear.\n", encoding="utf-8")
+    st = status_emuladores(cfg)
+    log(f"Pronto: RetroArch {'OK' if st['retroarch'] else 'FALTA'} | "
+        f"FBNeo {'OK' if st['fbneo'] else 'FALTA'} | MAME {'OK' if st['mame'] else 'FALTA'} | "
+        f"ROMs na pasta: {st['roms']}")
+    return bool(st["retroarch"] and st["fbneo"] and st["mame"])
+
+
+def _preparar_em_thread():
+    PREPARO["rodando"] = True
+    PREPARO["erro"] = None
+    PREPARO["log"] = []
+    try:
+        PREPARO["pronto"] = preparar_emuladores(log=PREPARO["log"].append)
+    except Exception as e:  # noqa: BLE001 - erro vai para a página
+        PREPARO["erro"] = str(e)
+        PREPARO["log"].append(f"ERRO: {e}")
+    finally:
+        PREPARO["rodando"] = False
+
+
 def carregar_config():
     if CONFIG_PATH.exists():
         try:
@@ -1318,7 +1466,9 @@ def cmd_launch(args):
         return 0
     binario = shutil.which(cmd[0]) or (cmd[0] if Path(cmd[0]).exists() else None)
     if not binario:
-        print(f"Binário não encontrado nesta máquina: {cmd[0]}. Instale o RetroArch/MAME ou ajuste config.json.")
+        print(f"Binário não encontrado nesta máquina: {cmd[0]}.")
+        print("Os emuladores ainda não estão instalados. Abra o ArcaHit e clique em")
+        print("'Instalar emuladores' na página, ou rode: ArcaHit.exe preparar")
         return 1
     print("Lançando...")
     return subprocess.call(cmd)
@@ -1766,6 +1916,30 @@ def gerar_html(catalogo, interativo=False, cfg=None):
         f'<select name="controle">{controle_op}</select> '
         f'<button type="submit" style="font-size:15px;padding:8px 18px">Trocar controle</button> '
         f'<small>Os perfis de botões abaixo seguem este controle. Painel arcade ou controle Xbox/PlayStation, com fio ou Bluetooth.</small></p></form>')
+    secao_preparar = ""
+    if interativo and os.name == "nt":
+        st = status_emuladores(cfg)
+        def marca(ok):
+            return "✅" if ok else "❌"
+        faltando = not (st["retroarch"] and st["fbneo"] and st["mame"])
+        log_preparo = html.escape("\n".join(PREPARO["log"][-12:]))
+        secao_preparar = (
+            '<div style="border:2px solid #ffd23f;border-radius:10px;padding:14px;margin:14px 0">'
+            '<b style="font-size:18px">Primeira vez? Deixe tudo pronto com um clique</b>'
+            f'<p>RetroArch {marca(st["retroarch"])} &nbsp; FBNeo {marca(st["fbneo"])} &nbsp; '
+            f'MAME {marca(st["mame"])} &nbsp; ROMs na pasta: {st["roms"]}</p>'
+            + ('<form method="post" action="/preparar"><p>'
+               '<button type="submit" style="font-size:17px;padding:12px 26px;background:#ffd23f;color:#111;border:0;border-radius:8px;font-weight:bold">Instalar emuladores</button> '
+               '<small>Baixa o RetroArch, o FBNeo e o MAME das fontes oficiais (~300 MB) e deixa tudo na pasta do ArcaHit. Depois é só colocar os .zip das ROMs na pasta roms e escanear.</small></p></form>'
+               if faltando and not PREPARO["rodando"] else '')
+            + ('<p><b>Instalando...</b> acompanhe abaixo; a página atualiza sozinha.</p>'
+               if PREPARO["rodando"] else '')
+            + (f'<pre style="white-space:pre-wrap;background:#141a29;padding:10px;border-radius:8px">{log_preparo}</pre>'
+               if PREPARO["log"] else '')
+            + ('<script>setInterval(async()=>{const r=await fetch("/preparar-status");const d=await r.json();'
+               'if(!d.rodando){location.reload();}},3000);</script>'
+               if PREPARO["rodando"] else '')
+            + '</div>')
     form_abre = '<form method="post" action="/salvar">' if interativo else ""
     form_fecha = '<p><button type="submit" style="font-size:16px;padding:10px 22px">Salvar configuração</button></p></form>' if interativo else ""
     return f"""<!DOCTYPE html>
@@ -1781,6 +1955,7 @@ small{{color:#9aa7bd}}
 </style></head><body>
 <h1>TM ArcaHit</h1>
 <p>Catálogo de jogos e emulador escolhido para cada um. FBNeo e MAME abrigados no mesmo programa.</p>
+{secao_preparar}
 {seletor_controle if interativo else ''}
 {secao_jogadores if interativo else ''}
 {secao_calibracao if interativo else ''}
@@ -2148,6 +2323,14 @@ class ArcaHitHandler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/preparar-status":
+            corpo = json.dumps(PREPARO).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
         catalogo = carregar_catalogo()
         corpo = gerar_html(catalogo, interativo=True).encode("utf-8")
         self.send_response(200)
@@ -2157,6 +2340,14 @@ class ArcaHitHandler(BaseHTTPRequestHandler):
         self.wfile.write(corpo)
 
     def do_POST(self):
+        if self.path == "/preparar":
+            import threading
+            if not PREPARO["rodando"]:
+                threading.Thread(target=_preparar_em_thread, daemon=True).start()
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
         if self.path == "/upload":
             salvos = _salvar_uploads(self)
             if salvos:
@@ -2413,9 +2604,36 @@ def cmd_init(args):
 
 # --------------------------------------------------------------------------
 
+def cmd_preparar(args):
+    try:
+        ok = preparar_emuladores()
+    except Exception as e:  # noqa: BLE001
+        print(f"ERRO ao preparar: {e}")
+        return 1
+    return 0 if ok else 1
+
+
+def cmd_status(args):
+    st = status_emuladores()
+    print("Estado do ArcaHit:")
+    print(f"  RetroArch: {st['retroarch'] or 'NÃO INSTALADO'}")
+    print(f"  Core FBNeo: {st['fbneo'] or 'NÃO INSTALADO'}")
+    print(f"  MAME: {st['mame'] or 'NÃO INSTALADO'}")
+    print(f"  ROMs na pasta ({st['pasta_roms']}): {st['roms']}")
+    if not (st["retroarch"] and st["fbneo"] and st["mame"]):
+        print("  -> Rode 'ArcaHit.exe preparar' ou clique em 'Instalar emuladores' na página.")
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(prog="arcahit", description="TM ArcaHit — MAME e FBNeo no mesmo programa")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("preparar", help="baixa e instala RetroArch, FBNeo e MAME ao lado do ArcaHit (Windows)")
+    s.set_defaults(func=cmd_preparar)
+
+    s = sub.add_parser("status", help="mostra o que está instalado: emuladores e ROMs")
+    s.set_defaults(func=cmd_status)
 
     s = sub.add_parser("scan", help="varre a pasta de ROMs e monta o catálogo (padrão: pasta roms ao lado do programa)")
     s.add_argument("pasta", nargs="?", default="")
