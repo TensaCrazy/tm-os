@@ -480,6 +480,41 @@ def _subir_conteudo(pasta, nome_exe, log):
     return exe
 
 
+def _retroarch_sem_tarja(ra_dir, log):
+    """Desliga as tarjas/notificações do RetroArch (nome do jogo, núcleo etc.)."""
+    ajustes = {
+        "video_font_enable": "false",
+        "notification_show_when_menu_is_alive": "false",
+        "notification_show_autoconfig": "false",
+        "notification_show_cheats_applied": "false",
+        "notification_show_config_override_load": "false",
+        "notification_show_disk_control": "false",
+        "notification_show_fast_forward": "false",
+        "notification_show_netplay_extra": "false",
+        "notification_show_patch_applied": "false",
+        "notification_show_refresh_rate": "false",
+        "notification_show_remap_load": "false",
+        "notification_show_screenshot": "false",
+        "notification_show_set_initial_disk": "false",
+        "notification_show_sram_load": "false",
+    }
+    cfg_path = ra_dir / "retroarch.cfg"
+    linhas = cfg_path.read_text(encoding="utf-8", errors="replace").splitlines() if cfg_path.exists() else []
+    saida, vistos = [], set()
+    for linha in linhas:
+        chave = linha.split("=", 1)[0].strip() if "=" in linha else ""
+        if chave in ajustes:
+            saida.append(f'{chave} = "{ajustes[chave]}"')
+            vistos.add(chave)
+        else:
+            saida.append(linha)
+    for chave, valor in ajustes.items():
+        if chave not in vistos:
+            saida.append(f'{chave} = "{valor}"')
+    cfg_path.write_text("\n".join(saida) + "\n", encoding="utf-8")
+    log("Tarjas do RetroArch desligadas (sem nome do jogo/núcleo na tela).")
+
+
 def preparar_emuladores(log=print):
     """Instala RetroArch + FBNeo + MAME ao lado do ArcaHit (só Windows)."""
     if os.name != "nt":
@@ -528,6 +563,8 @@ def preparar_emuladores(log=print):
             "mk2.zip, ssriders.zip) e o neogeo.zip (BIOS do Neo Geo). Depois volte ao\n"
             "ArcaHit e clique em Escanear.\n", encoding="utf-8")
     st = status_emuladores(cfg)
+    if st["retroarch"]:
+        _retroarch_sem_tarja(Path(st["retroarch"]).parent, log)
     log(f"Pronto: RetroArch {'OK' if st['retroarch'] else 'FALTA'} | "
         f"FBNeo {'OK' if st['fbneo'] else 'FALTA'} | MAME {'OK' if st['mame'] else 'FALTA'} | "
         f"ROMs na pasta: {st['roms']}")
@@ -2036,9 +2073,17 @@ def gerar_batocera(catalogo, cfg, base):
     for sistema, itens in sorted(por_sistema.items()):
         linhas = []
         for j, (_sis, emu, core) in itens:
+            capa = DATA_DIR / "capas" / f"{j['shortname']}.png"
+            img = ""
+            if capa.exists() and capa.stat().st_size > 0:
+                img_dir = base / "roms" / sistema / "images"
+                img_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(capa, img_dir / capa.name)
+                img = f'    <image>./images/{capa.name}</image>\n'
             linhas.append(
                 f'  <game>\n    <path>./{html.escape(j["arquivo"])}</path>\n'
                 f'    <name>{html.escape(j["titulo"])}</name>\n'
+                f'{img}'
                 f'    <emulator>{emu}</emulator>\n    <core>{core}</core>\n  </game>')
         destino = base / "roms" / sistema
         destino.mkdir(parents=True, exist_ok=True)
@@ -2270,6 +2315,14 @@ def cmd_aplicar_batocera(args):
         r = _instalar_arquivo(base / "roms" / sistema / "gamelist.xml",
                                USERDATA / "roms" / sistema / "gamelist.xml")
         print(f"  roms/{sistema}/gamelist.xml: {r} ({len(itens)} jogo(s))")
+        img_base = base / "roms" / sistema / "images"
+        if img_base.is_dir():
+            n_img = 0
+            for img in sorted(img_base.glob("*.png")):
+                _instalar_arquivo(img, USERDATA / "roms" / sistema / "images" / img.name)
+                n_img += 1
+            if n_img:
+                print(f"  roms/{sistema}/images: {n_img} capa(s)")
     for j in opts:
         r = _instalar_arquivo(
             base / "system" / "configs" / "retroarch" / "config" / "FBNeo" / f"{j['shortname']}.opt",
@@ -2282,6 +2335,14 @@ def cmd_aplicar_batocera(args):
             instalados += 1
     print(f"  botões por jogo: {len(botoes_arquivos)} arquivo(s) de remapeamento ({instalados} novo(s)/atualizado(s))")
     _mesclar_batocera_conf(batocera_conf_botoes(cfg))
+    _mesclar_batocera_conf({
+        "global.retroarch.video_font_enable": "0",
+        "global.retroarch.notification_show_when_menu_is_alive": "0",
+        "global.retroarch.notification_show_autoconfig": "0",
+        "global.retroarch.notification_show_config_override_load": "0",
+        "global.retroarch.notification_show_remap_load": "0",
+        "global.retroarch.notification_show_sram_load": "0",
+    })
     print(f"  batocera.conf: FBNeo em modo {CONTROLES[controle_da_maquina(cfg)]} e pasta de remaps do RetroArch")
     for linha in _aplicar_jogadores(cfg):
         print(f"  {linha} — fixo no RetroArch, no MAME e no cardápio")
@@ -2351,6 +2412,11 @@ class ArcaHitHandler(BaseHTTPRequestHandler):
             cfg = carregar_config()
             jogo = achar_jogo(carregar_catalogo(), rom)
             if jogo:
+                ajuste = cfg.get("jogos", {}).get(jogo["shortname"], {})
+                if ajuste.get("emulador"):
+                    jogo = dict(jogo, emulador=ajuste["emulador"])
+                if ajuste.get("bios"):
+                    jogo = dict(jogo, bios_neogeo=ajuste["bios"])
                 cmd = comando_launch(jogo, cfg)
                 if cmd:
                     escrever_opt_neogeo(jogo, cfg, cfg["caminhos"].get("retroarch_config_dir") or None)
@@ -2647,6 +2713,101 @@ def cmd_status(args):
     return 0
 
 
+def cmd_catalogo_json(args):
+    class ArgsScan:
+        pasta = None
+    cmd_scan_quieto = _scan_silencioso()
+    print(json.dumps(cmd_scan_quieto, ensure_ascii=False))
+    return 0
+
+
+def _scan_silencioso():
+    cfg = carregar_config()
+    pasta = pasta_roms()
+    if not pasta.is_dir():
+        return []
+    indice = carregar_gamelist()
+    arquivos = sorted([p for p in pasta.rglob("*") if p.suffix.lower() in (".zip", ".7z")])
+    catalogo = [montar_entrada(p, indice, cfg) for p in arquivos]
+    salvar_catalogo(catalogo)
+    return catalogo
+
+
+def cmd_status_json(args):
+    st = status_emuladores()
+    print(json.dumps({
+        "retroarch": bool(st["retroarch"]),
+        "fbneo": bool(st["fbneo"]),
+        "mame": bool(st["mame"]),
+        "roms": st["roms"],
+        "pasta_roms": st["pasta_roms"],
+    }, ensure_ascii=False))
+    return 0
+
+
+SISTEMAS_CAPAS = {
+    "neogeo": "SNK - Neo Geo",
+}
+
+
+def _urls_capa(jogo):
+    """URLs candidatas da capa no repositório público de thumbnails do libretro."""
+    import re
+    import urllib.parse
+    titulo = jogo["titulo"]
+    variantes = [titulo]
+    sem_parenteses = re.sub(r"\s*\([^)]*\)\s*$", "", titulo).strip()
+    sem_parenteses = re.sub(r"\s*\([^)]*\)\s*$", "", sem_parenteses).strip()
+    if sem_parenteses and sem_parenteses != titulo:
+        variantes.append(sem_parenteses)
+    if " / " in titulo:
+        variantes.append(titulo.split(" / ")[0].strip())
+    if " _ " in titulo:
+        variantes.append(titulo.split(" _ ")[0].strip())
+    sistema = "SNK_-_Neo_Geo" if eh_neogeo({"hardware": jogo.get("hardware", "")}) else "MAME"
+    urls = []
+    for nome in variantes:
+        limpo = nome
+        for ch in '&*/:`<>?\\|':
+            limpo = limpo.replace(ch, "_")
+        urls.append("https://raw.githubusercontent.com/libretro-thumbnails/" + sistema +
+                    "/master/Named_Boxarts/" + urllib.parse.quote(limpo) + ".png")
+    return urls
+
+
+def baixar_capas(log=print):
+    """Baixa capas dos jogos do catálogo para DATA_DIR/capas/<shortname>.png."""
+    catalogo = carregar_catalogo()
+    destino = DATA_DIR / "capas"
+    destino.mkdir(parents=True, exist_ok=True)
+    baixadas = 0
+    for jogo in catalogo:
+        if jogo["emulador"] == "ignorar":
+            continue
+        alvo = destino / f"{jogo['shortname']}.png"
+        if alvo.exists() and alvo.stat().st_size > 0:
+            continue
+        ok = False
+        for url in _urls_capa(jogo):
+            try:
+                _baixar(url, alvo, log)
+                ok = True
+                break
+            except Exception:  # noqa: BLE001 - tenta a próxima variante
+                alvo.unlink(missing_ok=True)
+        if ok:
+            baixadas += 1
+        else:
+            log(f"Sem capa para {jogo['shortname']} (repositório sem essa arte).")
+    log(f"Capas: {baixadas} baixada(s) nova(s).")
+    return baixadas
+
+
+def cmd_capas(args):
+    baixar_capas()
+    return 0
+
+
 def main():
     p = argparse.ArgumentParser(prog="arcahit", description="TM ArcaHit — MAME e FBNeo no mesmo programa")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -2737,6 +2898,15 @@ def main():
 
     s = sub.add_parser("init", help="cria o config.json padrão")
     s.set_defaults(func=cmd_init)
+
+    s = sub.add_parser("catalogo-json", help="escaneia e imprime o catálogo em JSON (para a janela do ArcaHit)")
+    s.set_defaults(func=cmd_catalogo_json)
+
+    s = sub.add_parser("status-json", help="status dos emuladores em JSON (para a janela do ArcaHit)")
+    s.set_defaults(func=cmd_status_json)
+
+    s = sub.add_parser("capas", help="baixa as capas dos jogos (repositório público libretro) para o cardápio")
+    s.set_defaults(func=cmd_capas)
 
     args = p.parse_args()
     return args.func(args)

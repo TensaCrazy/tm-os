@@ -1,37 +1,112 @@
-// ArcaHit.exe — lançador Windows do TM ArcaHit.
-// Duplo clique: escaneia a pasta roms, abre a página de configuração no
-// navegador e mantém o programa rodando. Com argumentos, repassa para o
-// arcahit.py (ex.: ArcaHit.exe launch mslug.zip).
+// ArcaHit.exe — janela nativa Windows do TM ArcaHit.
+// Duplo clique: prepara os emuladores sozinho (primeira vez), mostra a
+// lista de jogos com capa e o botão Jogar. Com argumentos, repassa para
+// o arcahit.py (ex.: ArcaHit.exe launch mslug.zip).
 package main
 
 import (
+	"bufio"
+	"encoding/json"
 	"fmt"
-	"net/http"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"time"
+	"strings"
+	"sync"
+
+	"github.com/lxn/walk"
+	. "github.com/lxn/walk/declarative"
 )
+
+type Jogo struct {
+	Arquivo   string `json:"arquivo"`
+	Shortname string `json:"shortname"`
+	Titulo    string `json:"titulo"`
+	Hardware  string `json:"hardware"`
+	Ano       string `json:"ano"`
+	Emulador  string `json:"emulador"`
+	Bios      string `json:"bios_neogeo"`
+	Motivo    string `json:"motivo"`
+}
+
+type Status struct {
+	RetroArch bool   `json:"retroarch"`
+	FBNeo     bool   `json:"fbneo"`
+	MAME      bool   `json:"mame"`
+	Roms      int    `json:"roms"`
+	PastaRoms string `json:"pasta_roms"`
+}
+
+var (
+	base   string
+	python string
+	script string
+)
+
+func rodarPy(args ...string) (string, error) {
+	cmd := exec.Command(python, append([]string{script}, args...)...)
+	cmd.Dir = base
+	out, err := cmd.Output()
+	return string(out), err
+}
+
+func rodarPyLinhas(args []string, porLinha func(string)) error {
+	cmd := exec.Command(python, append([]string{script}, args...)...)
+	cmd.Dir = base
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 0, 65536), 1<<20)
+	for sc.Scan() {
+		porLinha(sc.Text())
+	}
+	return cmd.Wait()
+}
+
+type modeloJogos struct {
+	walk.TableModelBase
+	jogos []Jogo
+}
+
+func (m *modeloJogos) RowCount() int { return len(m.jogos) }
+func (m *modeloJogos) Value(row, col int) interface{} {
+	j := m.jogos[row]
+	switch col {
+	case 0:
+		return j.Titulo
+	case 1:
+		return j.Emulador
+	case 2:
+		if j.Bios == "" {
+			return "-"
+		}
+		return j.Bios
+	case 3:
+		return j.Ano
+	}
+	return ""
+}
 
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Println("Erro ao localizar o programa:", err)
-		pausar()
 		return
 	}
-	base := filepath.Dir(exe)
-	python := filepath.Join(base, "python", "python.exe")
-	script := filepath.Join(base, "arcahit.py")
-
+	base = filepath.Dir(exe)
+	python = filepath.Join(base, "python", "python.exe")
+	script = filepath.Join(base, "arcahit.py")
 	if _, err := os.Stat(python); err != nil {
-		fmt.Println("Python embutido não encontrado em:", python)
-		fmt.Println("Extraia o ZIP completo antes de abrir o ArcaHit.exe.")
-		pausar()
+		walk.MsgBox(nil, "TM ArcaHit", "Python embutido não encontrado.\nExtraia o ZIP completo antes de abrir o ArcaHit.exe.", walk.MsgBoxIconError)
 		return
 	}
-
-	// Com argumentos: repassa direto para o arcahit.py e sai com o mesmo código.
 	if len(os.Args) > 1 {
 		cmd := exec.Command(python, append([]string{script}, os.Args[1:]...)...)
 		cmd.Dir = base
@@ -42,77 +117,250 @@ func main() {
 			if ee, ok := err.(*exec.ExitError); ok {
 				os.Exit(ee.ExitCode())
 			}
-			fmt.Println("Erro:", err)
 			os.Exit(1)
 		}
 		return
 	}
-
-	fmt.Println("TM ArcaHit")
-	fmt.Println("Escaneando a pasta roms...")
-	scan := exec.Command(python, script, "scan")
-	scan.Dir = base
-	scan.Stdout = os.Stdout
-	scan.Stderr = os.Stderr
-	_ = scan.Run()
-
-	status := exec.Command(python, script, "status")
-	status.Dir = base
-	status.Stdout = os.Stdout
-	status.Stderr = os.Stderr
-	_ = status.Run()
-
-	fmt.Println()
-	fmt.Println("Abrindo a janela do ArcaHit...")
-	fmt.Println("Para parar o programa, feche esta janela ou aperte Ctrl+C.")
-	fmt.Println()
-
-	web := exec.Command(python, script, "web", "--porta", "8765")
-	web.Dir = base
-	web.Stdout = os.Stdout
-	web.Stderr = os.Stderr
-	web.Stdin = os.Stdin
-	if err := web.Start(); err != nil {
-		fmt.Println("Erro ao iniciar:", err)
-		pausar()
-		return
-	}
 	abrirJanela()
-	_ = web.Wait()
 }
 
-// abrirJanela abre a página do ArcaHit numa janela própria (modo aplicativo
-// do Edge/Chrome, sem barra de endereço). Se não achar nenhum dos dois,
-// abre no navegador padrão.
 func abrirJanela() {
-	url := "http://127.0.0.1:8765"
-	for i := 0; i < 40; i++ {
-		resp, err := http.Get(url)
-		if err == nil {
-			resp.Body.Close()
-			break
+	modelo := &modeloJogos{}
+	var mw *walk.MainWindow
+	var tabela *walk.TableView
+	var statusLbl, logLbl, tituloLbl, motivoLbl *walk.Label
+	var progresso *walk.ProgressBar
+	var capaView *walk.ImageView
+	var comboEmu, comboBios *walk.ComboBox
+	var btnJogar *walk.PushButton
+	var mu sync.Mutex
+	selecionado := -1
+
+	atualizarStatus := func(txt string) {
+		mw.Synchronize(func() { statusLbl.SetText(txt) })
+	}
+	atualizarLog := func(txt string) {
+		mw.Synchronize(func() { logLbl.SetText(txt) })
+	}
+
+	carregarCatalogo := func() {
+		out, err := rodarPy("catalogo-json")
+		if err != nil {
+			atualizarLog("Erro ao escanear: " + err.Error())
+			return
 		}
-		time.Sleep(250 * time.Millisecond)
+		var jogos []Jogo
+		if err := json.Unmarshal([]byte(out), &jogos); err != nil {
+			atualizarLog("Erro ao ler o catálogo.")
+			return
+		}
+		mw.Synchronize(func() {
+			modelo.jogos = jogos
+			modelo.PublishRowsReset()
+			statusLbl.SetText(fmt.Sprintf("%d jogo(s) na pasta roms", len(jogos)))
+		})
 	}
-	candidatos := []string{
-		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
-		`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
-		`C:\Program Files\Google\Chrome\Application\chrome.exe`,
-		`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+
+	mostrarCapa := func(j *Jogo) {
+		capa := filepath.Join(base, "capas", j.Shortname+".png")
+		mw.Synchronize(func() {
+			if img, err := walk.NewImageFromFile(capa); err == nil {
+				capaView.SetImage(img)
+			} else {
+				capaView.SetImage(nil)
+			}
+			tituloLbl.SetText(j.Titulo)
+			motivoLbl.SetText(j.Motivo)
+			comboEmu.SetCurrentIndex(indiceDe([]string{"fbneo", "mame", "ignorar"}, j.Emulador))
+			biosIdx := indiceDe([]string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"}, j.Bios)
+			comboBios.SetCurrentIndex(biosIdx)
+			comboBios.SetEnabled(j.Bios != "")
+			btnJogar.SetEnabled(j.Emulador != "ignorar")
+		})
 	}
-	for _, exe := range candidatos {
-		if _, err := os.Stat(exe); err == nil {
-			cmd := exec.Command(exe, "--app="+url, "--window-size=1150,820")
-			if err := cmd.Start(); err == nil {
-				return
+
+	prepararSePreciso := func() {
+		out, err := rodarPy("status-json")
+		var st Status
+		if err == nil {
+			_ = json.Unmarshal([]byte(out), &st)
+		}
+		if st.RetroArch && st.FBNeo && st.MAME {
+			atualizarStatus("Emuladores prontos: RetroArch + FBNeo + MAME")
+			carregarCatalogo()
+			go func() {
+				_ = rodarPyLinhas([]string{"capas"}, func(string) {})
+				if selecionado >= 0 && selecionado < len(modelo.jogos) {
+					mostrarCapa(&modelo.jogos[selecionado])
+				}
+			}()
+			return
+		}
+		atualizarStatus("Primeira vez: preparando os emuladores (só acontece uma vez)...")
+		mw.Synchronize(func() { progresso.SetVisible(true) })
+		_ = rodarPyLinhas([]string{"preparar"}, func(linha string) {
+			atualizarLog(linha)
+		})
+		mw.Synchronize(func() { progresso.SetVisible(false) })
+		atualizarStatus("Emuladores prontos: RetroArch + FBNeo + MAME")
+		carregarCatalogo()
+		go func() { _ = rodarPyLinhas([]string{"capas"}, func(string) {}) }()
+	}
+
+	jogar := func() {
+		mu.Lock()
+		idx := selecionado
+		mu.Unlock()
+		if idx < 0 || idx >= len(modelo.jogos) {
+			return
+		}
+		j := modelo.jogos[idx]
+		atualizarLog("Abrindo " + j.Titulo + " no " + strings.ToUpper(j.Emulador) + "...")
+		go func() {
+			cmd := exec.Command(python, script, "launch", j.Arquivo)
+			cmd.Dir = base
+			_ = cmd.Start()
+		}()
+	}
+
+	enviarJogos := func() {
+		dlg := new(walk.FileDialog)
+		dlg.Title = "Enviar jogos para o ArcaHit"
+		dlg.Filter = "ROMs de arcade (*.zip;*.7z)|*.zip;*.7z"
+		if ok, err := dlg.ShowOpenMultiple(mw); err != nil || !ok {
+			return
+		}
+		romsDir := filepath.Join(base, "roms")
+		_ = os.MkdirAll(romsDir, 0o755)
+		for _, f := range dlg.FilePaths {
+			if err := copiarArquivo(f, filepath.Join(romsDir, filepath.Base(f))); err != nil {
+				atualizarLog("Erro ao copiar " + filepath.Base(f))
 			}
 		}
+		atualizarLog("Jogos enviados. Atualizando a lista...")
+		go carregarCatalogo()
 	}
-	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+
+	_ = MainWindow{
+		AssignTo: &mw,
+		Title:    "TM ArcaHit — FBNeo + MAME",
+		MinSize:  Size{Width: 980, Height: 620},
+		Size:     Size{Width: 1080, Height: 680},
+		Layout:   VBox{},
+		Children: []Widget{
+			Label{AssignTo: &statusLbl, Text: "TM ArcaHit"},
+			HSplitter{
+				Children: []Widget{
+					TableView{
+						AssignTo:         &tabela,
+						Model:            modelo,
+						Columns: []TableViewColumn{
+							{Title: "Jogo", Width: 380},
+							{Title: "Emulador", Width: 90},
+							{Title: "BIOS", Width: 90},
+							{Title: "Ano", Width: 60},
+						},
+						OnCurrentIndexChanged: func() {
+							idx := tabela.CurrentIndex()
+							mu.Lock()
+							selecionado = idx
+							mu.Unlock()
+							if idx >= 0 && idx < len(modelo.jogos) {
+								mostrarCapa(&modelo.jogos[idx])
+							}
+						},
+						OnItemActivated: func() { jogar() },
+					},
+					Composite{
+						Layout: VBox{},
+						Children: []Widget{
+							ImageView{AssignTo: &capaView, MinSize: Size{Width: 260, Height: 260}, Mode: ImageViewModeShrink},
+							Label{AssignTo: &tituloLbl, Text: "Selecione um jogo"},
+							Label{AssignTo: &motivoLbl, Text: ""},
+							Label{Text: "Emulador:"},
+							ComboBox{
+								AssignTo: &comboEmu,
+								Model:    []string{"fbneo", "mame", "ignorar"},
+								OnCurrentIndexChanged: func() {
+									mu.Lock()
+									idx := selecionado
+									mu.Unlock()
+									if idx < 0 || idx >= len(modelo.jogos) {
+										return
+									}
+									j := modelo.jogos[idx]
+									novo := []string{"fbneo", "mame", "ignorar"}[comboEmu.CurrentIndex()]
+									if novo != j.Emulador {
+										go func() {
+											_, _ = rodarPy("set", j.Arquivo, novo)
+											carregarCatalogo()
+										}()
+									}
+								},
+							},
+							Label{Text: "BIOS Neo Geo:"},
+							ComboBox{
+								AssignTo: &comboBios,
+								Model:    []string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"},
+								OnCurrentIndexChanged: func() {
+									mu.Lock()
+									idx := selecionado
+									mu.Unlock()
+									if idx < 0 || idx >= len(modelo.jogos) {
+										return
+									}
+									j := modelo.jogos[idx]
+									novo := []string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"}[comboBios.CurrentIndex()]
+									if novo != j.Bios {
+										go func() {
+											_, _ = rodarPy("bios", j.Arquivo, novo)
+											carregarCatalogo()
+										}()
+									}
+								},
+							},
+							PushButton{
+								AssignTo:  &btnJogar,
+								Text:      "▶  Jogar",
+								MinSize:   Size{Height: 44},
+								OnClicked: func() { jogar() },
+							},
+							PushButton{Text: "Enviar jogos...", OnClicked: func() { enviarJogos() }},
+							PushButton{Text: "Atualizar lista", OnClicked: func() { go carregarCatalogo() }},
+						},
+					},
+				},
+			},
+			ProgressBar{AssignTo: &progresso, Visible: false, MarqueeMode: true},
+			Label{AssignTo: &logLbl, Text: ""},
+		},
+	}.Create()
+	if mw != nil {
+		go prepararSePreciso()
+		mw.Run()
+	}
 }
 
-func pausar() {
-	fmt.Println()
-	fmt.Println("Aperte Enter para fechar.")
-	fmt.Scanln()
+func indiceDe(lista []string, valor string) int {
+	for i, v := range lista {
+		if v == valor {
+			return i
+		}
+	}
+	return 0
+}
+
+func copiarArquivo(origem, destino string) error {
+	in, err := os.Open(origem)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(destino)
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+	_, err = io.Copy(out, in)
+	return err
 }

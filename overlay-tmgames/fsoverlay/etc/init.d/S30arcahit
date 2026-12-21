@@ -10,9 +10,10 @@
 # TM ArcaHit service (TM GAMES board). Runs BEFORE EmulationStation
 # (S31) so the TM menu is already applied when the frontend loads:
 #   1. scans /userdata/roms
-#   2. applies the TM menu (per-system gamelists, TM ARCADE collection,
-#      Neo Geo BIOS per game, kiosk settings)
-#   3. serves the operator configuration page on the local network (8765)
+#   2. downloads game covers (public libretro thumbnails, when online)
+#   3. applies the TM menu (per-system gamelists with covers, TM ARCADE
+#      collection, Neo Geo BIOS per game, button profiles)
+# No web page: configuration happens on the machine (START menu).
 # Disable with: batocera-settings-set tmgames.arcahit.enabled 0
 
 PIDFILE=/var/run/arcahit.pid
@@ -29,10 +30,9 @@ start() {
 	echo -n "Starting TM ArcaHit: "
 	if [ -d /userdata/roms ]; then
 		/usr/bin/arcahit scan /userdata/roms >>"$LOGFILE" 2>&1
+		/usr/bin/arcahit capas >>"$LOGFILE" 2>&1 || true
 		/usr/bin/arcahit aplicar-batocera >>"$LOGFILE" 2>&1
 	fi
-	/usr/bin/arcahit web --host 0.0.0.0 --porta 8765 >>"$LOGFILE" 2>&1 &
-	echo $! > "$PIDFILE"
 	echo "done"
 }
 

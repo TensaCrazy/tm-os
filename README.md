@@ -68,3 +68,8 @@ em `output/<alvo>-tmgames/images/*.img.gz`. Detalhes em
   quem usa, conforme os direitos de cada jogo.
 
 Projeto da TM GAMES — TensaCrazy e Thalis.
+
+
+## ArcaHit para Windows
+
+Baixe o `tm-arcahit-windows.zip` na [release mais recente](https://github.com/TensaCrazy/tm-os/releases/tag/v0.2.0), extraia e abra o **ArcaHit.exe** (ícone "AH"): na primeira vez ele prepara RetroArch, FBNeo e MAME sozinho e abre a janela com a lista de jogos, capas e botão Jogar.

@@ -255,3 +255,13 @@ no escuro como ele vai para máquinas de clientes.
    vender/alugar para terceiros um dia? (muda o peso das licenças)
 3. Emulador principal das máquinas pagas: FBNeo, MAME ou híbrido por jogo
    (a matriz da Fase 0 responde com dados)?
+
+## Atualização 20/12/2026 (noite) — simplicidade total
+
+Decisão do Mateus: o TM OS é o mais simples possível.
+
+- **Sem página web e sem configuração pelo celular.** A configuração acontece na própria máquina: **START abre o menu do sistema** (rede, controles, áudio, sistema), como no Batocera.
+- **Cardápio com capas:** ao ligar, intro TM GAMES → lista TM ARCADE com as capas dos jogos. As capas são baixadas automaticamente na inicialização (repositório público de thumbnails do libretro) quando há internet, e o raspador do EmulationStation (ScreenScraper) completa o que faltar pelo menu.
+- **ArcaHit invisível:** continua escolhendo emulador, BIOS e botões por jogo nos bastidores, sem tela própria no TM OS.
+- **Sem tarjas do RetroArch:** nome do jogo/núcleo não aparece ao abrir o jogo.
+- **Windows:** o ArcaHit virou janela nativa (ícone "AH" pixelado branco): primeira abertura prepara os emuladores sozinha, lista com capas e botão Jogar.
