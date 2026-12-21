@@ -138,6 +138,14 @@ func abrirJanela() {
 	var btnJogar *walk.PushButton
 	var mu sync.Mutex
 	selecionado := -1
+	// atualizandoCombos bloqueia os handlers dos combos enquanto a
+	// janela só está mostrando os valores do jogo selecionado.
+	// Sem isso, SetCurrentIndex dispara OnCurrentIndexChanged como
+	// se o usuário tivesse trocado o valor: num jogo que não é
+	// Neo Geo, a BIOS vazia virava "MVS_EUR", o comando bios
+	// falhava, a lista recarregava, a seleção sumia e o botão
+	// Jogar não fazia nada.
+	atualizandoCombos := false
 
 	atualizarStatus := func(txt string) {
 		mw.Synchronize(func() { statusLbl.SetText(txt) })
@@ -145,6 +153,8 @@ func abrirJanela() {
 	atualizarLog := func(txt string) {
 		mw.Synchronize(func() { logLbl.SetText(txt) })
 	}
+
+	var mostrarCapa func(*Jogo)
 
 	carregarCatalogo := func() {
 		out, err := rodarPy("catalogo-json")
@@ -158,13 +168,40 @@ func abrirJanela() {
 			return
 		}
 		mw.Synchronize(func() {
+			// Preserva o jogo selecionado ao recarregar a lista
+			// (troca de emulador/BIOS, envio de jogos, atualizar).
+			// PublishRowsReset zera a seleção da tabela; sem
+			// restaurar, o botão Jogar ficava sem jogo.
+			mu.Lock()
+			idxAnterior := selecionado
+			mu.Unlock()
+			arquivoAnterior := ""
+			if idxAnterior >= 0 && idxAnterior < len(modelo.jogos) {
+				arquivoAnterior = modelo.jogos[idxAnterior].Arquivo
+			}
 			modelo.jogos = jogos
 			modelo.PublishRowsReset()
 			statusLbl.SetText(fmt.Sprintf("%d jogo(s) na pasta roms", len(jogos)))
+			novoIdx := -1
+			for i, j := range jogos {
+				if j.Arquivo == arquivoAnterior {
+					novoIdx = i
+					break
+				}
+			}
+			mu.Lock()
+			selecionado = novoIdx
+			mu.Unlock()
+			if novoIdx >= 0 {
+				_ = tabela.SetCurrentIndex(novoIdx)
+				mostrarCapa(&modelo.jogos[novoIdx])
+			} else if btnJogar != nil {
+				btnJogar.SetEnabled(false)
+			}
 		})
 	}
 
-	mostrarCapa := func(j *Jogo) {
+	mostrarCapa = func(j *Jogo) {
 		capa := filepath.Join(base, "capas", j.Shortname+".png")
 		mw.Synchronize(func() {
 			if img, err := walk.NewImageFromFile(capa); err == nil {
@@ -174,9 +211,16 @@ func abrirJanela() {
 			}
 			tituloLbl.SetText(j.Titulo)
 			motivoLbl.SetText(j.Motivo)
-			comboEmu.SetCurrentIndex(indiceDe([]string{"fbneo", "mame", "ignorar"}, j.Emulador))
-			biosIdx := indiceDe([]string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"}, j.Bios)
-			comboBios.SetCurrentIndex(biosIdx)
+			atualizandoCombos = true
+			_ = comboEmu.SetCurrentIndex(indiceDe([]string{"fbneo", "mame", "ignorar"}, j.Emulador))
+			if j.Bios == "" {
+				// Jogo que não é Neo Geo: combo vazio e
+				// desligado, nunca "MVS_EUR" disfarçado.
+				_ = comboBios.SetCurrentIndex(-1)
+			} else {
+				_ = comboBios.SetCurrentIndex(indiceDe([]string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"}, j.Bios))
+			}
+			atualizandoCombos = false
 			comboBios.SetEnabled(j.Bios != "")
 			btnJogar.SetEnabled(j.Emulador != "ignorar")
 		})
@@ -193,8 +237,11 @@ func abrirJanela() {
 			carregarCatalogo()
 			go func() {
 				_ = rodarPyLinhas([]string{"capas"}, func(string) {})
-				if selecionado >= 0 && selecionado < len(modelo.jogos) {
-					mostrarCapa(&modelo.jogos[selecionado])
+				mu.Lock()
+				idx := selecionado
+				mu.Unlock()
+				if idx >= 0 && idx < len(modelo.jogos) {
+					mostrarCapa(&modelo.jogos[idx])
 				}
 			}()
 			return
@@ -215,6 +262,15 @@ func abrirJanela() {
 		idx := selecionado
 		mu.Unlock()
 		if idx < 0 || idx >= len(modelo.jogos) {
+			// Último recurso: a seleção visível da tabela.
+			// Nunca sair em silêncio — era assim que o botão
+			// Jogar "não fazia nada" sem explicar.
+			if tabela != nil {
+				idx = tabela.CurrentIndex()
+			}
+		}
+		if idx < 0 || idx >= len(modelo.jogos) {
+			atualizarLog("Selecione um jogo na lista antes de clicar em Jogar.")
 			return
 		}
 		j := modelo.jogos[idx]
@@ -260,8 +316,8 @@ func abrirJanela() {
 			HSplitter{
 				Children: []Widget{
 					TableView{
-						AssignTo:         &tabela,
-						Model:            modelo,
+						AssignTo: &tabela,
+						Model:    modelo,
 						Columns: []TableViewColumn{
 							{Title: "Jogo", Width: 380},
 							{Title: "Emulador", Width: 90},
@@ -275,6 +331,8 @@ func abrirJanela() {
 							mu.Unlock()
 							if idx >= 0 && idx < len(modelo.jogos) {
 								mostrarCapa(&modelo.jogos[idx])
+							} else if btnJogar != nil {
+								btnJogar.SetEnabled(false)
 							}
 						},
 						OnItemActivated: func() { jogar() },
@@ -290,14 +348,21 @@ func abrirJanela() {
 								AssignTo: &comboEmu,
 								Model:    []string{"fbneo", "mame", "ignorar"},
 								OnCurrentIndexChanged: func() {
+									if atualizandoCombos {
+										return
+									}
 									mu.Lock()
 									idx := selecionado
 									mu.Unlock()
 									if idx < 0 || idx >= len(modelo.jogos) {
 										return
 									}
+									ci := comboEmu.CurrentIndex()
+									if ci < 0 || ci >= 3 {
+										return
+									}
 									j := modelo.jogos[idx]
-									novo := []string{"fbneo", "mame", "ignorar"}[comboEmu.CurrentIndex()]
+									novo := []string{"fbneo", "mame", "ignorar"}[ci]
 									if novo != j.Emulador {
 										go func() {
 											_, _ = rodarPy("set", j.Arquivo, novo)
@@ -311,14 +376,24 @@ func abrirJanela() {
 								AssignTo: &comboBios,
 								Model:    []string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"},
 								OnCurrentIndexChanged: func() {
+									if atualizandoCombos {
+										return
+									}
 									mu.Lock()
 									idx := selecionado
 									mu.Unlock()
 									if idx < 0 || idx >= len(modelo.jogos) {
 										return
 									}
+									ci := comboBios.CurrentIndex()
+									if ci < 0 || ci >= 7 {
+										return
+									}
 									j := modelo.jogos[idx]
-									novo := []string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"}[comboBios.CurrentIndex()]
+									if j.Bios == "" {
+										return
+									}
+									novo := []string{"MVS_EUR", "MVS_USA", "MVS_JAP", "AES_EUR", "AES_JAP", "UNIBIOS", "DIPSWITCH"}[ci]
 									if novo != j.Bios {
 										go func() {
 											_, _ = rodarPy("bios", j.Arquivo, novo)
@@ -345,6 +420,9 @@ func abrirJanela() {
 	}.Create()
 	if mw != nil {
 		os.WriteFile(filepath.Join(base, "arcahit-gui.log"), []byte("ArcaHit iniciado; janela criada\n"), 0644)
+		if btnJogar != nil {
+			btnJogar.SetEnabled(false)
+		}
 		if icone != nil {
 			mw.SetIcon(icone)
 		}
