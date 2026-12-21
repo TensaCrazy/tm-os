@@ -2756,12 +2756,32 @@ def _urls_capa(jogo):
     import urllib.parse
     titulo = jogo["titulo"]
     variantes = [titulo]
+    # O repositório de capas usa os títulos do MAME, que diferem dos do FBNeo:
+    # "(NGM-2570 ~ NGH-2570)" vira "(NGM-2570) (NGH-2570)" ou "(NGM-2570)(NGH-2570)",
+    # "(bootleg of X)" vira "(bootleg) [Bootleg]" e alguns subtítulos são minúsculos.
+    tilde_junto = re.sub(r"\(([^)]*?) ~ ([^)]*?)\)", r"(\1)(\2)", titulo)
+    tilde_espaco = re.sub(r"\(([^)]*?) ~ ([^)]*?)\)", r"(\1) (\2)", titulo)
+    for v in (tilde_junto, tilde_espaco):
+        if v != titulo:
+            variantes.append(v)
+            m = re.match(r"^(.* - )([^(]+?)(\s*\(.*)$", v)
+            if m:
+                variantes.append(m.group(1) + m.group(2).lower() + m.group(3))
+    bootleg = re.sub(r"\(bootleg of [^)]*\)", "(bootleg) [Bootleg]", titulo)
+    if bootleg != titulo:
+        variantes.append(bootleg)
     sem_parenteses = re.sub(r"\s*\([^)]*\)\s*$", "", titulo).strip()
     sem_parenteses = re.sub(r"\s*\([^)]*\)\s*$", "", sem_parenteses).strip()
     if sem_parenteses and sem_parenteses != titulo:
         variantes.append(sem_parenteses)
     if " / " in titulo:
         variantes.append(titulo.split(" / ")[0].strip())
+        # No repositório, o título duplo usa " _ " e o segundo subtítulo minúsculo.
+        junto = titulo.replace(" / ", " _ ")
+        variantes.append(junto)
+        m = re.match(r"^(.* - )(.* - )([^(]+?)(\s*\(.*)$", junto)
+        if m:
+            variantes.append(m.group(1) + m.group(2) + m.group(3).lower() + m.group(4))
     if " _ " in titulo:
         variantes.append(titulo.split(" _ ")[0].strip())
     sistema = "SNK_-_Neo_Geo" if eh_neogeo({"hardware": jogo.get("hardware", "")}) else "MAME"
