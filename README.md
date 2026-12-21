@@ -67,4 +67,4 @@ em `output/<alvo>-tmgames/images/*.img.gz`. Detalhes em
 - **Nenhuma ROM ou BIOS é incluída.** ROMs e BIOS são responsabilidade de
   quem usa, conforme os direitos de cada jogo.
 
-Projeto da TM GAMES — Mateus Araújo dos Santos (TensaCrazy) e irmão.
+Projeto da TM GAMES — TensaCrazy e Thalis.
