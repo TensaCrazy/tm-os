@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+config.json
+catalogo.json
+roms/
+roms_teste/
+export/
+*.zip
+*.7z
+*.exe

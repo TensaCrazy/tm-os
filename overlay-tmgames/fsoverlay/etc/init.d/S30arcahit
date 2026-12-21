@@ -1,0 +1,68 @@
+#!/bin/sh
+# This file is part of The Batocera Linux Distribution (https://batocera.org).
+# Copyright (c) 2026 The Batocera Team.
+#
+# The Batocera Linux Distribution is free software: you can redistribute it
+# and/or modify it under the terms of the GNU Lesser General Public License
+# as published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# TM ArcaHit service (TM GAMES board). Runs BEFORE EmulationStation
+# (S31) so the TM menu is already applied when the frontend loads:
+#   1. scans /userdata/roms
+#   2. applies the TM menu (per-system gamelists, TM ARCADE collection,
+#      Neo Geo BIOS per game, kiosk settings)
+#   3. serves the operator configuration page on the local network (8765)
+# Disable with: batocera-settings-set tmgames.arcahit.enabled 0
+
+PIDFILE=/var/run/arcahit.pid
+LOGFILE=/userdata/system/logs/arcahit.log
+export ARCAHIT_HOME=/userdata/system/arcahit
+
+start() {
+	enabled="$(/usr/bin/batocera-settings-get tmgames.arcahit.enabled)"
+	if [ "$enabled" = "0" ]; then
+		echo "TM ArcaHit: disabled"
+		exit 0
+	fi
+	mkdir -p "$ARCAHIT_HOME" /userdata/system/logs
+	echo -n "Starting TM ArcaHit: "
+	if [ -d /userdata/roms ]; then
+		/usr/bin/arcahit scan /userdata/roms >>"$LOGFILE" 2>&1
+		/usr/bin/arcahit aplicar-batocera >>"$LOGFILE" 2>&1
+	fi
+	/usr/bin/arcahit web --host 0.0.0.0 --porta 8765 >>"$LOGFILE" 2>&1 &
+	echo $! > "$PIDFILE"
+	echo "done"
+}
+
+stop() {
+	echo -n "Shutting down TM ArcaHit: "
+	if [ -f "$PIDFILE" ]; then
+		kill "$(cat "$PIDFILE")" 2>/dev/null
+		rm -f "$PIDFILE"
+	fi
+	echo "done"
+}
+
+restart() {
+	stop
+	start
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop)
+		stop
+		;;
+	restart)
+		restart
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+esac
+
+exit $?
